@@ -597,6 +597,64 @@ export class NotificationsService implements OnModuleInit {
 	}
 
 	/**
+	 * Отправка уведомления о создании закупа (Purchase) — админам и менеджерам бара.
+	 * Показывает список товаров, сумму и кто добавил.
+	 */
+	async notifyPurchaseCreated(
+		purchase: { id: string; barId: string; totalAmount: number; items: { name: string; amount: number }[] },
+		authorName?: string,
+	) {
+		const bar = await this.prisma.bar.findUnique({ where: { id: purchase.barId } });
+		const barName = bar?.name || 'Неизвестный бар';
+
+		const parseItem = (it: { name: string; amount: number }) => {
+			try {
+				const d = JSON.parse(it.name);
+				if (d && (d.productName || d.productId)) {
+					return { name: String(d.productName ?? 'Товар'), qty: Number(d.quantity ?? it.amount) || 0 };
+				}
+			} catch {
+				// старый формат — name это просто строка
+			}
+			return { name: it.name, qty: Number(it.amount) || 0 };
+		};
+
+		const itemsList = purchase.items
+			.map((it) => {
+				const p = parseItem(it);
+				return `  - ${p.name}: ${p.qty} шт.`;
+			})
+			.join('\n');
+
+		const body = [
+			`Закуп #${purchase.id.slice(0, 8)}`,
+			'',
+			itemsList,
+			'',
+			`Итого: ${purchase.totalAmount.toLocaleString('ru-RU')} сум`,
+			authorName ? `\nДобавил(а): ${authorName}` : '',
+		]
+			.filter(Boolean)
+			.join('\n');
+
+		const admins = await this.prisma.user.findMany({ where: { role: RoleType.ADMIN } });
+		const managers = await this.prisma.user.findMany({
+			where: { role: RoleType.MANAGER, bars: { some: { barId: purchase.barId } } },
+		});
+		const recipients = [...admins, ...managers];
+
+		await Promise.all(
+			recipients.map((user) =>
+				this.sendNotification(user.id, {
+					title: `Новый закуп — ${barName}`,
+					body,
+					data: { type: 'purchase_created', purchaseId: purchase.id },
+				}),
+			),
+		);
+	}
+
+	/**
 	 * Мгновенное уведомление при изменении кассы (наличка / карта)
 	 */
 	async notifyRevenueChanged(revenue: {

@@ -120,7 +120,7 @@ export function ArrivalCreatePage() {
 			await queryClient.refetchQueries({ queryKey: ['arrivals'] });
 			setQuantities({});
 			setShowConfirmModal(false);
-			navigate('/orders?mode=arrival');
+			navigate('/arrivals/summary');
 		},
 		onError: (error: any) => {
 			const apiMessage = error?.data?.message;
@@ -179,7 +179,7 @@ export function ArrivalCreatePage() {
 		return (
 			<div className="arrival-create-page">
 				<div className="arrival-create-header">
-					<Button variant="ghost" onClick={() => navigate('/orders')} className="arrival-create-back-btn">
+					<Button variant="ghost" onClick={() => navigate('/arrivals/summary')} className="arrival-create-back-btn">
 						<ArrowLeft size={20} />
 						Назад
 					</Button>
@@ -192,7 +192,7 @@ export function ArrivalCreatePage() {
 	return (
 		<div className="arrival-create-page">
 			<div className="arrival-create-header">
-				<Button variant="ghost" onClick={() => navigate('/orders')} className="arrival-create-back-btn">
+				<Button variant="ghost" onClick={() => navigate('/arrivals/summary')} className="arrival-create-back-btn">
 					<ArrowLeft size={20} />
 					Назад
 				</Button>

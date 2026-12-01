@@ -674,10 +674,13 @@ export class BotCommandsService {
 
 		try {
 			if (session.flow === 'purchase') {
-				const result = await this.purchasesService.create({
-					barId,
-					items: okItems.map((d) => ({ productId: d.productId!, quantity: d.quantity })),
-				});
+				const result = await this.purchasesService.create(
+					{
+						barId,
+						items: okItems.map((d) => ({ productId: d.productId!, quantity: d.quantity })),
+					},
+					session.userId,
+				);
 				this.sessions.delete(chatId);
 				await this.send(
 					chatId,

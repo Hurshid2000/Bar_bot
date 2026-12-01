@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { UpdatePurchaseDto } from './dto/update-purchase.dto';
 import { CreatePurchaseItemDto } from './dto/create-purchase-item.dto';
@@ -13,7 +14,11 @@ import {
 
 @Injectable()
 export class PurchasesService {
-	constructor(private prisma: PrismaService) {}
+	constructor(
+		private prisma: PrismaService,
+		@Inject(forwardRef(() => NotificationsService))
+		private notifications: NotificationsService,
+	) {}
 
 	/**
 	 * Считает данные позиций и итоговую сумму закупа.
@@ -85,7 +90,7 @@ export class PurchasesService {
 		return product.costPrice ?? 0;
 	}
 
-	async create(createPurchaseDto: CreatePurchaseDto) {
+	async create(createPurchaseDto: CreatePurchaseDto, userId?: string) {
 		const { barId, items } = createPurchaseDto;
 
 		const bar = await this.prisma.bar.findUnique({ where: { id: barId } });
@@ -93,7 +98,7 @@ export class PurchasesService {
 			throw new NotFoundException(`Bar with ID ${barId} not found`);
 		}
 
-		return this.prisma.$transaction(async (tx) => {
+		const purchase = await this.prisma.$transaction(async (tx) => {
 			const { purchaseItemsData, totalAmount } = await this.buildItems(tx, barId, items);
 
 			return tx.purchase.create({
@@ -105,6 +110,23 @@ export class PurchasesService {
 				include: { items: true },
 			});
 		});
+
+		// Уведомление о закупе админам/менеджерам (сбой не ломает создание закупа)
+		try {
+			let authorName: string | undefined;
+			if (userId) {
+				const author = await this.prisma.user.findUnique({
+					where: { id: userId },
+					select: { name: true },
+				});
+				authorName = author?.name;
+			}
+			await this.notifications.notifyPurchaseCreated(purchase, authorName);
+		} catch (error) {
+			console.error('Failed to send purchase notification:', error);
+		}
+
+		return purchase;
 	}
 
 	async findOne(id: string) {

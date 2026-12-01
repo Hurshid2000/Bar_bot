@@ -1,13 +1,21 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowDownLeft, ArrowUpRight, ChevronDown, X } from 'lucide-react';
+import { ArrowLeft, ArrowDownLeft, ArrowUpRight, ChevronDown, X, Plus, Pencil, Trash2 } from 'lucide-react';
 import { arrivalsApi } from '../../api/arrivals.api';
 import type { ArrivalDelivery } from '../../api/arrivals.api';
+import { purchasesApi } from '../../api/purchases.api';
 import { useBar } from '../../context/BarContext';
 import { Loading } from '../../components/ui/Loading';
 import { ArrivalType } from '../../types/common.types';
 import './ArrivalsSummaryPage.css';
+
+type EditItem = {
+	productId: string;
+	productName: string;
+	price: number;
+	quantity: number;
+};
 
 type SummaryType = 'ARRIVAL' | 'WRITE_OFF';
 type Preset = 'today' | 'week' | 'month' | 'custom';
@@ -71,6 +79,10 @@ export function ArrivalsSummaryPage() {
 	const [search, setSearch] = useState('');
 	const [expandedId, setExpandedId] = useState<string | null>(null);
 	const [showProducts, setShowProducts] = useState(false);
+	const [editing, setEditing] = useState<ArrivalDelivery | null>(null);
+	const [editItems, setEditItems] = useState<EditItem[]>([]);
+	const [saving, setSaving] = useState(false);
+	const queryClient = useQueryClient();
 
 	const applyPreset = (p: Preset) => {
 		setPreset(p);
@@ -130,6 +142,84 @@ export function ArrivalsSummaryPage() {
 		return Array.from(map.values());
 	}, [deliveries]);
 
+	const openEdit = (d: ArrivalDelivery) => {
+		setEditing(d);
+		setEditItems(
+			d.items.map((i) => ({
+				productId: i.productId,
+				productName: i.productName,
+				price: i.price,
+				quantity: i.quantity,
+			})),
+		);
+	};
+
+	const closeEdit = () => {
+		setEditing(null);
+		setEditItems([]);
+	};
+
+	const changeQty = (idx: number, value: number) => {
+		setEditItems((prev) =>
+			prev.map((it, i) => (i === idx ? { ...it, quantity: Math.max(0, value) } : it)),
+		);
+	};
+
+	const removeEditItem = (idx: number) => {
+		setEditItems((prev) => prev.filter((_, i) => i !== idx));
+	};
+
+	const refresh = () => queryClient.invalidateQueries({ queryKey: ['arrivals'] });
+
+	const hasRawItem = editItems.some((i) => i.productId.startsWith('raw:'));
+	const editTotal = editItems.reduce((s, i) => s + i.price * i.quantity, 0);
+
+	const saveEdit = async () => {
+		if (!editing) return;
+		if (hasRawItem) {
+			alert('В приходе есть позиции без привязки к товару — такой приход отредактировать нельзя.');
+			return;
+		}
+		const items = editItems
+			.filter((i) => i.quantity > 0)
+			.map((i) => ({ productId: i.productId, quantity: i.quantity }));
+		if (items.length === 0) {
+			alert('Нельзя сохранить пустой приход. Удалите его целиком или оставьте хотя бы одну позицию.');
+			return;
+		}
+		setSaving(true);
+		try {
+			if (editing.source === 'arrival') {
+				await arrivalsApi.update(editing.id, { items, type: editing.type });
+			} else {
+				await purchasesApi.update(editing.id, { items });
+			}
+			await refresh();
+			closeEdit();
+			setExpandedId(null);
+		} catch (e: any) {
+			alert('Ошибка сохранения: ' + (e?.data?.message || e?.message || 'неизвестная ошибка'));
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const deleteDelivery = async (d: ArrivalDelivery) => {
+		if (!window.confirm('Удалить этот приход? Действие необратимо.')) return;
+		setSaving(true);
+		try {
+			if (d.source === 'arrival') await arrivalsApi.remove(d.id);
+			else await purchasesApi.remove(d.id);
+			await refresh();
+			closeEdit();
+			setExpandedId(null);
+		} catch (e: any) {
+			alert('Ошибка удаления: ' + (e?.data?.message || e?.message || 'неизвестная ошибка'));
+		} finally {
+			setSaving(false);
+		}
+	};
+
 	const isArrival = type === ArrivalType.ARRIVAL;
 	const sign = isArrival ? '+' : '−';
 	const amountClass = isArrival ? 'pm-pos' : 'pm-neg';
@@ -137,10 +227,13 @@ export function ArrivalsSummaryPage() {
 	return (
 		<div className="pm-page">
 			<div className="pm-header">
-				<button className="pm-back" onClick={() => navigate('/orders?mode=arrival')} aria-label="Назад">
+				<button className="pm-back" onClick={() => navigate('/orders')} aria-label="Назад">
 					<ArrowLeft size={22} />
 				</button>
 				<h1 className="pm-title">Мониторинг</h1>
+				<button className="pm-add" onClick={() => navigate('/arrivals/create')} aria-label="Создать приход">
+					<Plus size={22} />
+				</button>
 			</div>
 
 			<div className="pm-chips">
@@ -250,15 +343,28 @@ export function ArrivalsSummaryPage() {
 											</span>
 										</button>
 										{open && (
-											<div className="pm-tx-items">
-												{d.items.map((it, idx) => (
-													<div key={`${it.productId}-${idx}`} className="pm-tx-item">
-														<span className="pm-tx-item-name">{it.productName}</span>
-														<span className="pm-tx-item-calc">
-															{fmtMoney(it.quantity)} × {fmtMoney(it.price)} = {fmtMoney(it.amount)} сум
-														</span>
-													</div>
-												))}
+											<div className="pm-tx-detail">
+												<div className="pm-tx-items">
+													{d.items.map((it, idx) => (
+														<div key={`${it.productId}-${idx}`} className="pm-tx-item">
+															<span className="pm-tx-item-name">{it.productName}</span>
+															<span className="pm-tx-item-calc">
+																{fmtMoney(it.quantity)} × {fmtMoney(it.price)} = {fmtMoney(it.amount)} сум
+															</span>
+														</div>
+													))}
+												</div>
+												<div className="pm-tx-actions">
+													<button className="pm-tx-action" onClick={() => openEdit(d)}>
+														<Pencil size={15} /> Редактировать
+													</button>
+													<button
+														className="pm-tx-action pm-tx-action-danger"
+														onClick={() => deleteDelivery(d)}
+													>
+														<Trash2 size={15} /> Удалить
+													</button>
+												</div>
 											</div>
 										)}
 									</div>
@@ -305,6 +411,87 @@ export function ArrivalsSummaryPage() {
 									</div>
 								</div>
 							))}
+						</div>
+					</div>
+				</div>
+			)}
+
+			{editing && (
+				<div className="pm-modal-overlay" onClick={closeEdit}>
+					<div className="pm-modal" onClick={(e) => e.stopPropagation()}>
+						<div className="pm-modal-head">
+							<div className="pm-modal-head-text">
+								<div className="pm-modal-title">Редактирование прихода</div>
+								<div className="pm-modal-sub">
+									{deliveryLabel(editing)} · {fmtDate(dayKey(editing.date))}
+								</div>
+							</div>
+							<button className="pm-modal-close" onClick={closeEdit} aria-label="Закрыть">
+								<X size={20} />
+							</button>
+						</div>
+
+						{hasRawItem && (
+							<div className="pm-edit-note">
+								Приход содержит позиции без привязки к товару и не может быть изменён.
+							</div>
+						)}
+
+						<div className="pm-edit-list">
+							{editItems.map((it, idx) => (
+								<div key={`${it.productId}-${idx}`} className="pm-edit-item">
+									<div className="pm-edit-item-info">
+										<span className="pm-edit-item-name">{it.productName}</span>
+										<span className="pm-edit-item-price">{fmtMoney(it.price)} сум/шт</span>
+									</div>
+									<div className="pm-edit-qty">
+										<button onClick={() => changeQty(idx, it.quantity - 1)} aria-label="минус">
+											−
+										</button>
+										<input
+											type="number"
+											min={0}
+											value={it.quantity}
+											onChange={(e) => changeQty(idx, parseInt(e.target.value, 10) || 0)}
+										/>
+										<button onClick={() => changeQty(idx, it.quantity + 1)} aria-label="плюс">
+											+
+										</button>
+									</div>
+									<button
+										className="pm-edit-remove"
+										onClick={() => removeEditItem(idx)}
+										aria-label="Убрать позицию"
+									>
+										<X size={16} />
+									</button>
+								</div>
+							))}
+							{editItems.length === 0 && (
+								<div className="pm-edit-empty">Все позиции убраны — удалите приход целиком.</div>
+							)}
+						</div>
+
+						<div className="pm-edit-total">
+							<span>Итого</span>
+							<span className="pm-pos">{fmtMoney(editTotal)} сум</span>
+						</div>
+
+						<div className="pm-edit-actions">
+							<button
+								className="pm-btn pm-btn-danger"
+								onClick={() => deleteDelivery(editing)}
+								disabled={saving}
+							>
+								Удалить приход
+							</button>
+							<button
+								className="pm-btn pm-btn-primary"
+								onClick={saveEdit}
+								disabled={saving || hasRawItem}
+							>
+								{saving ? 'Сохранение…' : 'Сохранить'}
+							</button>
 						</div>
 					</div>
 				</div>

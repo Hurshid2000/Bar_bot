@@ -18,7 +18,7 @@ import { ClientsModule } from '../clients/clients.module';
 		PrismaModule,
 		ScheduleModule.forRoot(),
 		forwardRef(() => RevenueModule),
-		PurchasesModule,
+		forwardRef(() => PurchasesModule),
 		SalesModule,
 		ProductsModule,
 		forwardRef(() => ArrivalsModule),

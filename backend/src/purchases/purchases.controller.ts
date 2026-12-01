@@ -14,6 +14,8 @@ import { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { UpdatePurchaseDto } from './dto/update-purchase.dto';
 import { RolesGuard } from '../guards/roles.guard';
 import { BarAccessGuard } from '../guards/bar-access.guard';
+import { CurrentUser } from '../guards/decorators/current-user.decorator';
+import { User } from '@prisma/client';
 import { PurchaseFilterDto } from '../common/dto/filter.dto';
 import { PaginationDto } from '../common/dto/pagination.dto';
 
@@ -23,8 +25,8 @@ export class PurchasesController {
 	constructor(private readonly purchasesService: PurchasesService) {}
 
 	@Post()
-	create(@Body() createPurchaseDto: CreatePurchaseDto) {
-		return this.purchasesService.create(createPurchaseDto);
+	create(@CurrentUser() user: User, @Body() createPurchaseDto: CreatePurchaseDto) {
+		return this.purchasesService.create(createPurchaseDto, user?.id);
 	}
 
 	@Get()
