@@ -339,6 +339,8 @@ export class BotCommandsService {
 						item.price = cand.price;
 					}
 					item.status = 'ok';
+					// Запоминаем выбор как синоним — ускоряем будущее распознавание.
+					void this.saveAlias(item.rawName, cand.id);
 				}
 			}
 			this.touch(session);
@@ -523,41 +525,45 @@ export class BotCommandsService {
 			return;
 		}
 
-		// Сначала пробуем умный разбор через Claude, при неудаче — эвристика.
-		let parsed = await this.aiParser.parseItems(text, session.flow);
-		if (!parsed || parsed.length === 0) {
-			parsed =
-				session.flow === 'sp_sale' ? this.parseSaleLines(text) : this.parseNameQty(text);
-		}
-
-		if (parsed.length === 0) {
-			await this.send(chatId, 'Не удалось разобрать список. Попробуйте ещё раз, каждую позицию с новой строки.');
-			return;
-		}
-
-		const draft: DraftItem[] = [];
-		for (const p of parsed) {
-			if (p.note) {
-				// строку не удалось распознать
-				draft.push({ rawName: p.name, quantity: 0, status: 'notfound', note: p.note });
-				continue;
+		let draft: DraftItem[];
+		if (session.flow === 'sp_sale') {
+			// Продажа спортпита: нужна цена и покупатель — отдельный разбор.
+			let parsed = await this.aiParser.parseItems(text, session.flow);
+			if (!parsed || parsed.length === 0) parsed = this.parseSaleLines(text);
+			if (parsed.length === 0) {
+				await this.send(chatId, 'Не удалось разобрать список. Попробуйте ещё раз, каждую позицию с новой строки.');
+				return;
 			}
-			// Для продажи спортпита обязательна цена
-			if (session.flow === 'sp_sale' && (!p.price || p.price <= 0)) {
-				draft.push({ rawName: p.name, quantity: p.quantity, status: 'notfound', note: 'не указана цена' });
-				continue;
+			draft = [];
+			for (const p of parsed) {
+				if (p.note) {
+					draft.push({ rawName: p.name, quantity: 0, status: 'notfound', note: p.note });
+					continue;
+				}
+				if (!p.price || p.price <= 0) {
+					draft.push({ rawName: p.name, quantity: p.quantity, status: 'notfound', note: 'не указана цена' });
+					continue;
+				}
+				const m = await this.matchOne(session.barId, p.name, session.flow);
+				draft.push({
+					rawName: p.name,
+					quantity: p.quantity,
+					price: p.price,
+					buyerName: p.buyer,
+					productId: m.productId,
+					productName: m.productName,
+					candidates: m.candidates,
+					status: m.status,
+				});
 			}
-			const m = await this.matchOne(session.barId, p.name, session.flow);
-			draft.push({
-				rawName: p.name,
-				quantity: p.quantity,
-				price: session.flow === 'sp_sale' ? p.price : m.price,
-				buyerName: p.buyer,
-				productId: m.productId,
-				productName: m.productName,
-				candidates: m.candidates,
-				status: m.status,
-			});
+		} else {
+			// Закуп / приход спортпита: ИИ видит каталог и маппит строки на товары,
+			// плюс выученные синонимы и нечёткий fallback.
+			draft = await this.buildProcurementDraft(session.barId, session.flow, text);
+			if (draft.length === 0) {
+				await this.send(chatId, 'Не удалось разобрать список. Попробуйте ещё раз, каждую позицию с новой строки.');
+				return;
+			}
 		}
 
 		session.draft = draft;
@@ -802,6 +808,127 @@ export class BotCommandsService {
 		if (anyPrice && anyPrice > 0) return anyPrice;
 		// 4. Себестоимость как последний вариант
 		return p.costPrice ?? 0;
+	}
+
+	/**
+	 * Разбор закупа/прихода: ИИ видит каталог и маппит строки на реальные товары,
+	 * с учётом выученных синонимов; нераспознанное — нечёткий матчинг matchOne.
+	 */
+	private async buildProcurementDraft(
+		barId: string,
+		flow: ProcFlow,
+		text: string,
+	): Promise<DraftItem[]> {
+		const typeFilter =
+			flow === 'purchase' ? { not: ProductType.SPORT_PIT } : ProductType.SPORT_PIT;
+		const products = await this.prisma.product.findMany({
+			where: { isActive: true, type: typeFilter },
+			include: { barProducts: { where: { isActive: true }, select: { price: true, barId: true } } },
+			orderBy: { name: 'asc' },
+		});
+		const prodById = new Map(products.map((p) => [p.id, p]));
+
+		// Выученные синонимы для товаров этого типа
+		const aliasRows = products.length
+			? await this.prisma.productAlias.findMany({
+					where: { productId: { in: products.map((p) => p.id) } },
+				})
+			: [];
+		const aliasMap = new Map(aliasRows.map((a) => [a.alias, a.productId]));
+		const knownAliases = aliasRows
+			.slice(0, 80)
+			.map((a) => ({ alias: a.alias, productName: prodById.get(a.productId)?.name || '' }))
+			.filter((a) => a.productName);
+
+		const CATALOG_LIMIT = 600;
+		let aiMatched:
+			| Array<{ raw: string; quantity: number; productIndex: number | null }>
+			| null = null;
+		if (this.aiParser.enabled && products.length > 0 && products.length <= CATALOG_LIMIT) {
+			aiMatched = await this.aiParser.matchItemsWithCatalog(
+				text,
+				products.map((p) => ({ name: p.name })),
+				knownAliases,
+			);
+		}
+
+		const makeOk = (rawName: string, quantity: number, productId: string): DraftItem => {
+			const p = prodById.get(productId)!;
+			return {
+				rawName,
+				quantity,
+				price: this.sellPrice(p, barId),
+				productId,
+				productName: p.name,
+				status: 'ok',
+			};
+		};
+
+		const draft: DraftItem[] = [];
+
+		if (aiMatched) {
+			for (const r of aiMatched) {
+				let productId: string | null =
+					r.productIndex != null ? products[r.productIndex]?.id ?? null : null;
+				if (!productId) productId = aliasMap.get(this.normalizeAlias(r.raw)) ?? null;
+				if (productId && prodById.has(productId)) {
+					draft.push(makeOk(r.raw, r.quantity, productId));
+				} else {
+					const m = await this.matchOne(barId, r.raw, flow);
+					draft.push({
+						rawName: r.raw,
+						quantity: r.quantity,
+						price: m.price,
+						productId: m.productId,
+						productName: m.productName,
+						candidates: m.candidates,
+						status: m.status,
+					});
+				}
+			}
+			return draft;
+		}
+
+		// Fallback без ИИ: эвристика + синонимы + нечёткий матчинг
+		const parsed = this.parseNameQty(text);
+		for (const p of parsed) {
+			const aid = aliasMap.get(this.normalizeAlias(p.name));
+			if (aid && prodById.has(aid)) {
+				draft.push(makeOk(p.name, p.quantity, aid));
+				continue;
+			}
+			const m = await this.matchOne(barId, p.name, flow);
+			draft.push({
+				rawName: p.name,
+				quantity: p.quantity,
+				price: m.price,
+				productId: m.productId,
+				productName: m.productName,
+				candidates: m.candidates,
+				status: m.status,
+			});
+		}
+		return draft;
+	}
+
+	/** Нормализация текста синонима: нижний регистр, схлопнутые пробелы. */
+	private normalizeAlias(s: string): string {
+		return s.toLowerCase().replace(/\s+/g, ' ').trim();
+	}
+
+	/** Запоминает синоним (как написал работник → выбранный товар). */
+	private async saveAlias(rawName: string, productId: string): Promise<void> {
+		const alias = this.normalizeAlias(rawName);
+		if (!alias || alias.length < 2) return;
+		try {
+			await this.prisma.productAlias.upsert({
+				where: { alias },
+				create: { alias, productId },
+				update: { productId },
+			});
+		} catch (e: any) {
+			this.logger.warn(`saveAlias failed: ${e?.message || e}`);
+		}
 	}
 
 	/** Разбор строк «название количество» (закуп / приход спортпита). */

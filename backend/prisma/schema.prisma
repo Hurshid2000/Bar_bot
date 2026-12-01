@@ -82,6 +82,21 @@ model Product {
   inventoryItems InventoryItem[]
   stocks       Stock[]
   sales        Sale[]
+  aliases      ProductAlias[]
+}
+
+/// Выученные синонимы: сопоставление свободного текста (как пишет работник)
+/// с конкретным товаром. Заполняется, когда пользователь вручную выбирает товар
+/// для нераспознанной строки закупа; ускоряет будущее распознавание.
+model ProductAlias {
+  id        String   @id @default(uuid())
+  alias     String   @unique // нормализованный текст (lowercase, без лишних пробелов)
+  productId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
 }
 
 model BarProduct {
