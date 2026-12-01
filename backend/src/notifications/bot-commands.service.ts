@@ -23,8 +23,6 @@ const MAX_CANDIDATES = 5;
 const BTN_CASH = '💵 Наличка';
 const BTN_CARD = '💳 Карта';
 const BTN_EXPENSE = '🧾 Расход';
-const BTN_OTHER_DAY = '📅 Записи по дням';
-const BTN_MONTH = '📊 Сводка за месяц';
 const BTN_PURCHASE = '📦 Закуп';
 const BTN_SP_ARRIVAL = '🏋️ Приход спортпита';
 const BTN_SP_SALE = '🛒 Продажа спортпита';
@@ -207,10 +205,6 @@ export class BotCommandsService {
 				return this.startAction(chatId, msg.from?.id, 'card');
 			case BTN_EXPENSE:
 				return this.startAction(chatId, msg.from?.id, 'exp');
-			case BTN_OTHER_DAY:
-				return this.startOtherDay(chatId, msg.from?.id);
-			case BTN_MONTH:
-				return this.startMonthSummary(chatId, msg.from?.id);
 			case BTN_PURCHASE:
 				return this.startProcurement(chatId, msg.from?.id, 'purchase');
 			case BTN_SP_ARRIVAL:
@@ -1765,14 +1759,10 @@ export class BotCommandsService {
 	private async sendMenu(chatId: number, role: RoleType, text: string) {
 		const rows: TelegramBot.KeyboardButton[][] = [
 			[{ text: BTN_CASH }, { text: BTN_CARD }],
-			[{ text: BTN_EXPENSE }, { text: BTN_OTHER_DAY }],
-			[{ text: BTN_PURCHASE }],
+			[{ text: BTN_EXPENSE }, { text: BTN_PURCHASE }],
 			[{ text: BTN_SP_ARRIVAL }, { text: BTN_SP_SALE }],
 			[{ text: BTN_DEBT }, { text: BTN_DEBTORS }],
 		];
-		if (role === RoleType.ADMIN || role === RoleType.MANAGER) {
-			rows.push([{ text: BTN_MONTH }]);
-		}
 		if (this.config.get<string>('DESKTOP_URL')) {
 			rows.push([{ text: BTN_DESKTOP }]);
 		}

@@ -15,7 +15,8 @@ import { UpdatePurchaseDto } from './dto/update-purchase.dto';
 import { RolesGuard } from '../guards/roles.guard';
 import { BarAccessGuard } from '../guards/bar-access.guard';
 import { CurrentUser } from '../guards/decorators/current-user.decorator';
-import { User } from '@prisma/client';
+import { Roles } from '../guards/decorators/roles.decorator';
+import { User, RoleType } from '@prisma/client';
 import { PurchaseFilterDto } from '../common/dto/filter.dto';
 import { PaginationDto } from '../common/dto/pagination.dto';
 
@@ -43,11 +44,13 @@ export class PurchasesController {
 	}
 
 	@Patch(':id')
+	@Roles(RoleType.ADMIN)
 	update(@Param('id') id: string, @Body() dto: UpdatePurchaseDto) {
 		return this.purchasesService.update(id, dto);
 	}
 
 	@Delete(':id')
+	@Roles(RoleType.ADMIN)
 	remove(@Param('id') id: string) {
 		return this.purchasesService.remove(id);
 	}

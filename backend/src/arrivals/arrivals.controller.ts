@@ -17,7 +17,8 @@ import { ArrivalFilterDto } from './dto/arrival-filter.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { CurrentUser } from '../guards/decorators/current-user.decorator';
-import { User } from '@prisma/client';
+import { Roles } from '../guards/decorators/roles.decorator';
+import { User, RoleType } from '@prisma/client';
 
 @ApiTags('arrivals')
 @ApiBearerAuth('JWT-auth')
@@ -61,7 +62,8 @@ export class ArrivalsController {
 	}
 
 	@Patch(':id')
-	@ApiOperation({ summary: 'Изменить приход/списание (корректирует склад)' })
+	@Roles(RoleType.ADMIN)
+	@ApiOperation({ summary: 'Изменить приход/списание (корректирует склад) — только админ' })
 	update(
 		@Param('id') id: string,
 		@CurrentUser() user: User,
@@ -71,7 +73,8 @@ export class ArrivalsController {
 	}
 
 	@Delete(':id')
-	@ApiOperation({ summary: 'Удалить приход/списание (откатывает склад)' })
+	@Roles(RoleType.ADMIN)
+	@ApiOperation({ summary: 'Удалить приход/списание (откатывает склад) — только админ' })
 	remove(
 		@Param('id') id: string,
 		@CurrentUser() user: User,

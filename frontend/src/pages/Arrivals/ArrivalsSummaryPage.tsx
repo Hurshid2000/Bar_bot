@@ -6,8 +6,9 @@ import { arrivalsApi } from '../../api/arrivals.api';
 import type { ArrivalDelivery } from '../../api/arrivals.api';
 import { purchasesApi } from '../../api/purchases.api';
 import { useBar } from '../../context/BarContext';
+import { useAuth } from '../../context/AuthContext';
 import { Loading } from '../../components/ui/Loading';
-import { ArrivalType } from '../../types/common.types';
+import { ArrivalType, RoleType } from '../../types/common.types';
 import './ArrivalsSummaryPage.css';
 
 type EditItem = {
@@ -70,6 +71,8 @@ const PRESET_LABEL: Record<Preset, string> = {
 export function ArrivalsSummaryPage() {
 	const navigate = useNavigate();
 	const { selectedBar } = useBar();
+	const { hasRole } = useAuth();
+	const isAdmin = hasRole([RoleType.ADMIN]);
 
 	const [type, setType] = useState<SummaryType>(ArrivalType.ARRIVAL);
 	const [preset, setPreset] = useState<Preset>('month');
@@ -354,17 +357,19 @@ export function ArrivalsSummaryPage() {
 														</div>
 													))}
 												</div>
-												<div className="pm-tx-actions">
-													<button className="pm-tx-action" onClick={() => openEdit(d)}>
-														<Pencil size={15} /> Редактировать
-													</button>
-													<button
-														className="pm-tx-action pm-tx-action-danger"
-														onClick={() => deleteDelivery(d)}
-													>
-														<Trash2 size={15} /> Удалить
-													</button>
-												</div>
+												{isAdmin && (
+													<div className="pm-tx-actions">
+														<button className="pm-tx-action" onClick={() => openEdit(d)}>
+															<Pencil size={15} /> Редактировать
+														</button>
+														<button
+															className="pm-tx-action pm-tx-action-danger"
+															onClick={() => deleteDelivery(d)}
+														>
+															<Trash2 size={15} /> Удалить
+														</button>
+													</div>
+												)}
 											</div>
 										)}
 									</div>
