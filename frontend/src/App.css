@@ -130,3 +130,14 @@ footer {
 	font-size: 0.9rem;
 	opacity: 0.8;
 }
+
+/* Fix: глобальное button { padding:12px 30px } + box-sizing:border-box
+   раздувало иконочные кнопки с фиксированным размером и прятало иконку.
+   Сбрасываем паддинг для таких кнопок. */
+.expense-action-btn,
+.revenue-month-btn,
+.order-quantity-btn,
+.catalog-add-btn,
+.bar-dashboard-day-arrow {
+	padding: 0;
+}

@@ -636,3 +636,13 @@
 	background: rgba(239, 68, 68, 0.14);
 	color: var(--color-danger, #ef4444);
 }
+
+/* Сброс глобального button { padding:12px 30px } для иконочных кнопок:
+   из-за box-sizing:border-box паддинг раздувал кнопку и схлопывал иконку. */
+.pm-back,
+.pm-add,
+.pm-modal-close,
+.pm-edit-remove,
+.pm-edit-qty button {
+	padding: 0;
+}
